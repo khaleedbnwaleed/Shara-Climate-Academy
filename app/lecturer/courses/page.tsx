@@ -9,7 +9,17 @@ import {
   BookOpen, Plus, Search, Filter, Upload, X, Trash2, Edit2, List, Users, Star, ChevronDown, Loader2
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, where } from 'firebase/firestore';
+import {
+  collection,
+  getCountFromServer,
+  getDocs,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  doc,
+  query,
+  where,
+} from 'firebase/firestore';
 import { useTheme } from '@/context/theme-context';
 import Link from 'next/link';
 
@@ -27,6 +37,7 @@ export default function LecturerCoursesPage() {
   const [allStudents, setAllStudents] = useState<any[]>([]);
   const [formData, setFormData] = useState({
     title: '', description: '', category: '', level: 'beginner' as const, price: 0, duration: 0,
+    couponCode: '', couponDiscount: 0,
   });
   const [imagePreview, setImagePreview] = useState('');
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
@@ -60,20 +71,23 @@ export default function LecturerCoursesPage() {
 
   const fetchData = async () => {
     try {
-      // Fetch all students first
-      const usersSnapshot = await getDocs(collection(db, 'users'));
+      const q = query(
+        collection(db, 'courses'),
+        where('instructorName', '==', instructorName),
+      );
+      const [usersSnapshot, querySnapshot] = await Promise.all([
+        getDocs(collection(db, 'users')),
+        getDocs(q),
+      ]);
       const students = usersSnapshot.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
         .filter(u => u.role === 'student' || u.role === 'professional');
       setAllStudents(students);
 
-      // Fetch courses
-      const q = query(collection(db, 'courses'), where('instructorName', '==', instructorName));
-      const querySnapshot = await getDocs(q);
-      
       const coursesData = await Promise.all(querySnapshot.docs.map(async (doc) => {
-        const lessonsRef = collection(db, 'courses', doc.id, 'lessons');
-        const lessonsSnapshot = await getDocs(lessonsRef);
+        const lessonsSnapshot = await getCountFromServer(
+          collection(db, 'courses', doc.id, 'lessons'),
+        );
         
         // Calculate real student count for this course
         const enrolledStudents = students.filter(s => s.enrolledCourses?.includes(doc.id)).length;
@@ -81,7 +95,7 @@ export default function LecturerCoursesPage() {
         return {
           id: doc.id,
           ...doc.data(),
-          lessonCount: lessonsSnapshot.size,
+          lessonCount: lessonsSnapshot.data().count,
           image: doc.data().imageUrl || 'https://images.unsplash.com/photo-1516534775068-bb57fa6f7722?w=800&q=80',
           realStudentCount: enrolledStudents,
           level: doc.data().level || 'beginner', // Default to beginner if not set
@@ -117,6 +131,10 @@ export default function LecturerCoursesPage() {
         level: formData.level,
         duration: formData.duration,
         price: formData.price,
+        couponCode: formData.couponCode.trim().toUpperCase(),
+        couponDiscount: formData.couponCode.trim()
+          ? formData.couponDiscount
+          : 0,
         imageUrl,
         instructorName,
         instructorUid: user?.uid,
@@ -130,7 +148,10 @@ export default function LecturerCoursesPage() {
       await addDoc(collection(db, 'courses'), newCourse);
       await fetchData();
       setShowCreateForm(false);
-      setFormData({ title: '', description: '', category: '', level: 'beginner', price: 0, duration: 0 });
+      setFormData({
+        title: '', description: '', category: '', level: 'beginner',
+        price: 0, duration: 0, couponCode: '', couponDiscount: 0,
+      });
       setSelectedImageFile(null);
       if (imagePreview) URL.revokeObjectURL(imagePreview);
       setImagePreview('');
@@ -474,7 +495,7 @@ export default function LecturerCoursesPage() {
                 
                 <div>
                   <label className={`text-sm font-medium mb-1 block ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                    Price (₦)
+                    Price (₦) — 0 for free
                   </label>
                   <input 
                     type="number" 
@@ -485,6 +506,41 @@ export default function LecturerCoursesPage() {
                       isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
                     }`} 
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={`text-sm font-medium mb-1 block ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    Coupon code
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.couponCode}
+                    onChange={e => setFormData({ ...formData, couponCode: e.target.value })}
+                    placeholder="Optional coupon code"
+                    className={`w-full px-3 py-2 text-sm border rounded-lg ${
+                      isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className={`text-sm font-medium mb-1 block ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    Coupon discount
+                  </label>
+                  <select
+                    value={formData.couponDiscount}
+                    onChange={e => setFormData({ ...formData, couponDiscount: Number(e.target.value) })}
+                    className={`w-full px-3 py-2 text-sm border rounded-lg ${
+                      isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
+                    }`}
+                  >
+                    <option value={0}>No coupon discount</option>
+                    <option value={30}>30%</option>
+                    <option value={50}>50%</option>
+                    <option value={70}>70%</option>
+                    <option value={100}>100% (free with coupon)</option>
+                  </select>
                 </div>
               </div>
               

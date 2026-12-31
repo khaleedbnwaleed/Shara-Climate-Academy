@@ -10,25 +10,13 @@ import Link from 'next/link';
 import { 
   Star, Users, Clock, BookOpen, CheckCircle, Video, FileText, 
   Download, File, Image as ImageIcon, Award, 
-  ArrowLeft, Banknote, CreditCard, X,
+  ArrowLeft, CreditCard, X,
   Lock, AlertTriangle, RotateCcw
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { auth } from '@/lib/firebase';
 import { doc, getDoc, updateDoc, collection, getDocs, setDoc, query, where, orderBy } from 'firebase/firestore';
 import { useTheme } from '@/context/theme-context';
-import { initializePaystackPayment } from '@/lib/paystack';
-
-type ScormProgressResult = {
-  started: boolean
-  completion: string
-  completionAmount: number | null
-  success: string
-  score: number | null
-  totalSecondsTracked: number
-  updated: string | null
-  completedDate: string | null
-}
 
 declare global {
   interface Window {
@@ -69,11 +57,13 @@ export default function CourseDetailsPage() {
   const [isEnrolled, setIsEnrolled] = useState(false);
   const [processingPayment, setProcessingPayment] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [scormLaunchUrl, setScormLaunchUrl] = useState('');
-  const [scormLaunching, setScormLaunching] = useState(false);
-  const [scormProgress, setScormProgress] = useState<ScormProgressResult | null>(null);
-  const [scormProgressLoading, setScormProgressLoading] = useState(false);
-  const [scormError, setScormError] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [couponResult, setCouponResult] = useState<{
+    discount: number
+    amount: number
+  } | null>(null);
+  const [couponMessage, setCouponMessage] = useState('');
   
   const [currentLessonProgress, setCurrentLessonProgress] = useState(0);
   const [totalWatchTime, setTotalWatchTime] = useState(0);
@@ -112,10 +102,6 @@ export default function CourseDetailsPage() {
     loadAchievements();
     loadTotalWatchTime();
   }, [courseId]);
-
-  useEffect(() => {
-    if (isEnrolled && course?.scormEnabled) refreshScormProgress();
-  }, [isEnrolled, course?.scormEnabled, courseId]);
 
   useEffect(() => {
     if (isEnrolled && course) fetchLessons();
@@ -322,51 +308,6 @@ export default function CourseDetailsPage() {
 
   const checkEnrollment = () => {
     setIsEnrolled(user?.enrolledCourses?.includes(courseId) || false);
-  };
-
-  const getScormToken = async () => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) throw new Error('Please sign in again to access this SCORM course.');
-    return currentUser.getIdToken();
-  };
-
-  const launchScormCourse = async () => {
-    setScormLaunching(true);
-    try {
-      const response = await fetch('/api/scorm/launch', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${await getScormToken()}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ courseId }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Unable to launch the SCORM course.');
-      setScormLaunchUrl(result.launchLink);
-    } catch (error) {
-      setScormError(error instanceof Error ? error.message : 'Unable to launch the SCORM course.');
-    } finally {
-      setScormLaunching(false);
-    }
-  };
-
-  const refreshScormProgress = async () => {
-    setScormProgressLoading(true);
-    setScormError('');
-    try {
-      const response = await fetch(`/api/scorm/progress?courseId=${encodeURIComponent(courseId)}`, {
-        headers: { Authorization: `Bearer ${await getScormToken()}` },
-        cache: 'no-store',
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Unable to refresh SCORM progress.');
-      setScormProgress(result);
-    } catch (error) {
-      setScormError(error instanceof Error ? error.message : 'Unable to refresh SCORM progress.');
-    } finally {
-      setScormProgressLoading(false);
-    }
   };
 
   const fetchCourseDetails = async () => {
@@ -587,41 +528,90 @@ export default function CourseDetailsPage() {
     }
   };
 
-  const handlePaystackPayment = async () => {
+  const handleCouponApply = async () => {
+    if (!user || !couponCode.trim()) {
+      setCouponMessage('Enter a coupon code.')
+      return
+    }
+
+    try {
+      const token = await auth.currentUser?.getIdToken()
+      if (!token) {
+        setCouponMessage('Please sign in again.')
+        return
+      }
+      const response = await fetch('/api/zainpay/coupon', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ courseId, couponCode }),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        setCouponResult(null)
+        setCouponMessage(result.error || 'The coupon code is invalid.')
+        return
+      }
+
+      setCouponResult({ discount: result.discount, amount: result.amount })
+      setCouponMessage(
+        result.discount === 100
+          ? 'This coupon gives you free access.'
+          : `${result.discount}% discount applied.`,
+      )
+    } catch {
+      setCouponResult(null)
+      setCouponMessage('Unable to validate the coupon.')
+    }
+  }
+
+  const handleZainpayPayment = async () => {
     if (!user) { alert('Please login'); return; }
+    if (!/^0\d{10}$/.test(mobileNumber)) {
+      alert('Enter a valid Nigerian mobile number (11 digits starting with 0).')
+      return
+    }
     setProcessingPayment(true);
     try {
-      const paymentResponse = await initializePaystackPayment({
-        amount: course.price, email: user.email, name: user.name,
-        courseId: course.id, courseTitle: course.title, coursePrice: course.price,
-      });
-      if (paymentResponse) {
-        const verifyResponse = await fetch('/api/payment', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            reference: (paymentResponse as any).reference, amount: course.price,
-            courseId: course.id, userId: user.uid, email: user.email, courseTitle: course.title,
-          }),
-        });
-        const result = await verifyResponse.json();
-        if (result.success) {
-          alert('Payment successful!');
-          setIsEnrolled(true);
-          await fetchLessons();
-          user.enrolledCourses = [...(user.enrolledCourses || []), courseId];
-          setShowPaymentModal(false);
-        } else alert('Payment verification failed');
+      const token = await auth.currentUser?.getIdToken()
+      if (!token) {
+        alert('Please sign in again.')
+        return
       }
+      const response = await fetch('/api/zainpay/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          courseId,
+          couponCode,
+          mobileNumber,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        alert(result.error || 'Unable to start payment.')
+        return
+      }
+
+      if (result.enrolled) {
+        setIsEnrolled(true)
+        user.enrolledCourses = [...(user.enrolledCourses || []), courseId]
+        setShowPaymentModal(false)
+        await fetchLessons()
+        return
+      }
+
+      window.location.assign(result.redirectUrl)
     } catch (error) {
       alert('Payment failed');
     } finally {
       setProcessingPayment(false);
     }
-  };
-
-  const handleBankTransfer = () => {
-    setShowPaymentModal(false);
-    router.push(`/payment/bank-transfer?courseId=${courseId}`);
   };
 
   const handleEnroll = () => {
@@ -876,26 +866,69 @@ export default function CourseDetailsPage() {
         <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-md w-full p-6 relative">
           <button onClick={() => setShowPaymentModal(false)} className="absolute top-4 right-4 text-gray-400">X</button>
           <div className="text-center mb-6">
-            <h2 className="text-2xl font-bold">Choose Payment Method</h2>
+            <h2 className="text-2xl font-bold">Pay with Zainpay</h2>
             <p className="text-gray-500 mt-2">Course: {course?.title}</p>
-            <p className="text-xl font-bold text-green-600 mt-2">₦{course?.price?.toLocaleString()}</p>
+            <p className="text-xl font-bold text-green-600 mt-2">
+              ₦{(couponResult?.amount ?? course?.price)?.toLocaleString()}
+            </p>
+            {couponResult && couponResult.discount > 0 && (
+              <p className="text-sm text-gray-500 mt-1">
+                Original price: ₦{course?.price?.toLocaleString()} ({couponResult.discount}% off)
+              </p>
+            )}
           </div>
-          <div className="space-y-3">
-            <button onClick={handlePaystackPayment} disabled={processingPayment} className="w-full p-4 border-2 rounded-xl hover:border-green-500 transition">
+          <div className="space-y-4">
+            <div>
+              <label className="text-sm font-medium">Nigerian mobile number</label>
+              <input
+                value={mobileNumber}
+                onChange={(event) => setMobileNumber(event.target.value)}
+                placeholder="08012345678"
+                className="mt-1 w-full rounded-lg border px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium">Coupon code</label>
+              <div className="mt-1 flex gap-2">
+                <input
+                  value={couponCode}
+                  onChange={(event) => {
+                    setCouponCode(event.target.value)
+                    setCouponResult(null)
+                    setCouponMessage('')
+                  }}
+                  placeholder="Enter coupon"
+                  className="min-w-0 flex-1 rounded-lg border px-3 py-2"
+                />
+                <button
+                  onClick={handleCouponApply}
+                  className="rounded-lg border px-3 py-2 text-sm"
+                >
+                  Apply
+                </button>
+              </div>
+              {couponMessage && (
+                <p className={`mt-1 text-sm ${couponResult ? 'text-green-600' : 'text-red-600'}`}>
+                  {couponMessage}
+                </p>
+              )}
+            </div>
+            <button
+              onClick={handleZainpayPayment}
+              disabled={processingPayment}
+              className="w-full p-4 border-2 rounded-xl hover:border-green-500 transition disabled:opacity-60"
+            >
               <div className="flex items-center gap-3">
                 <CreditCard className="h-5 w-5 text-green-600" />
-                <div>
-                  <p className="font-semibold">Pay with Card (Paystack)</p>
-                  <p className="text-sm text-gray-500">Secure payment via card, USSD, or bank transfer</p>
-                </div>
-              </div>
-            </button>
-            <button onClick={handleBankTransfer} className="w-full p-4 border-2 rounded-xl hover:border-green-500 transition">
-              <div className="flex items-center gap-3">
-                <Banknote className="h-5 w-5 text-blue-600" />
-                <div>
-                  <p className="font-semibold">Manual Bank Transfer</p>
-                  <p className="text-sm text-gray-500">Pay directly to our bank account</p>
+                <div className="text-left">
+                  <p className="font-semibold">
+                    {couponResult?.discount === 100
+                      ? 'Enroll with coupon'
+                      : 'Continue to Zainpay'}
+                  </p>
+                  <p className="text-sm text-gray-500">
+                    Card or bank transfer through Zainpay
+                  </p>
                 </div>
               </div>
             </button>
@@ -964,66 +997,6 @@ export default function CourseDetailsPage() {
                   <div className="flex items-center gap-2 text-sm"><Users className="h-4 w-4 text-green-600" /> {course.totalStudents || 0} students</div>
                   <div className="flex items-center gap-2 text-sm"><Star className="h-4 w-4 fill-yellow-400 text-yellow-400" /> {course.rating || 4.5} rating</div>
                 </div>
-                {isEnrolled && course.scormEnabled ? (
-                  <section className="rounded-xl border border-green-200 bg-green-50 p-5 dark:border-green-900 dark:bg-green-900/20">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                          SCORM course module
-                        </h2>
-                        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                          {course.scormCourseTitle || 'Launch the interactive course package hosted by SCORM Cloud.'}
-                        </p>
-                        {scormProgress ? (
-                          <p className="mt-2 text-sm font-medium text-green-800 dark:text-green-300" aria-live="polite">
-                            Status: {scormProgress.completion}
-                            {scormProgress.score !== null ? ` · Score: ${scormProgress.score}%` : ''}
-                            {scormProgress.success && scormProgress.success !== 'UNKNOWN'
-                              ? ` · Result: ${scormProgress.success}`
-                              : ''}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 flex-wrap gap-2">
-                        <Button onClick={launchScormCourse} disabled={scormLaunching} className="bg-green-700 hover:bg-green-800">
-                          {scormLaunching ? 'Preparing...' : 'Launch SCORM course'}
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={refreshScormProgress}
-                          disabled={scormProgressLoading}
-                        >
-                          {scormProgressLoading ? 'Refreshing...' : 'Refresh progress'}
-                        </Button>
-                      </div>
-                    </div>
-                    {scormError ? (
-                      <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
-                        {scormError}
-                      </p>
-                    ) : null}
-                    {scormLaunchUrl ? (
-                      <div className="mt-5">
-                        <div className="mb-3 flex items-center justify-between gap-3">
-                          <p className="text-sm text-gray-600 dark:text-gray-300">
-                            When you exit the SCORM player, return here and refresh your progress.
-                          </p>
-                          <Button variant="outline" size="sm" onClick={() => setScormLaunchUrl('')}>
-                            Close player
-                          </Button>
-                        </div>
-                        <iframe
-                          title={`SCORM course: ${course.scormCourseTitle || course.title}`}
-                          src={scormLaunchUrl}
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allow="fullscreen; autoplay"
-                          allowFullScreen
-                          className="h-[70vh] min-h-[480px] w-full rounded-xl border bg-white"
-                        />
-                      </div>
-                    ) : null}
-                  </section>
-                ) : null}
               </div>
             )}
 

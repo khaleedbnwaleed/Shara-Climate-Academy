@@ -71,6 +71,8 @@ type Course = {
   category: string;
   level: string;
   price: number;
+  couponCode?: string;
+  couponDiscount?: number;
   duration?: number;
   imageUrl: string;
   imagePath?: string;
@@ -108,8 +110,10 @@ export default function CourseManagement() {
     title: '',
     description: '',
     category: '',
-    level: 'beginner' as const,
+    level: 'beginner' as 'beginner' | 'intermediate' | 'advanced',
     price: 0,
+    couponCode: '',
+    couponDiscount: 0,
     duration: 0,
     imageFile: null as File | null,
     imagePreview: '',
@@ -436,6 +440,10 @@ export default function CourseManagement() {
         category: formData.category.trim() || 'General',
         level: formData.level,
         price: formData.price || 0,
+        couponCode: formData.couponCode.trim().toUpperCase(),
+        couponDiscount: formData.couponCode.trim()
+          ? formData.couponDiscount
+          : 0,
         duration: formData.duration || 0,
 
         // GitHub image URL. Firestore stores only the URL/path.
@@ -476,6 +484,8 @@ export default function CourseManagement() {
         category: '',
         level: 'beginner',
         price: 0,
+        couponCode: '',
+        couponDiscount: 0,
         duration: 0,
         imageFile: null,
         imagePreview: '',
@@ -1266,7 +1276,7 @@ export default function CourseManagement() {
             {/* Price */}
             <div>
               <label className="text-sm font-medium text-foreground">
-                Price (N)
+                Price (₦) — 0 for free
               </label>
 
               <Input
@@ -1284,6 +1294,47 @@ export default function CourseManagement() {
                 }
                 className="mt-1"
               />
+            </div>
+
+            {/* Coupon */}
+            <div>
+              <label className="text-sm font-medium text-foreground">
+                Coupon code
+              </label>
+              <Input
+                placeholder="Optional coupon code"
+                value={formData.couponCode}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    couponCode: e.target.value,
+                  })
+                }
+                className="mt-1"
+              />
+            </div>
+
+            {/* Coupon discount */}
+            <div>
+              <label className="text-sm font-medium text-foreground">
+                Coupon discount
+              </label>
+              <select
+                value={formData.couponDiscount}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    couponDiscount: Number(e.target.value),
+                  })
+                }
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              >
+                <option value={0}>No coupon discount</option>
+                <option value={30}>30%</option>
+                <option value={50}>50%</option>
+                <option value={70}>70%</option>
+                <option value={100}>100% (free with coupon)</option>
+              </select>
             </div>
 
             {/* Duration */}

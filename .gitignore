@@ -17,6 +17,7 @@ dist/
 .env.local
 .env*.local
 .env.production
+.service-account.json
 
 # IDE
 .vscode/
@@ -39,4 +40,6 @@ yarn-error.log*
 
 # Firebase
 .firebase/
+service-account.json
+service-account*.json
 .vercel

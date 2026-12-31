@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { db } from '@/lib/firebase';
 import { 
-  collection, getDocs, doc, getDoc
+  collection, getCountFromServer, doc, getDoc
 } from 'firebase/firestore';
 import { 
   BookOpen, Award, Clock, TrendingUp, 
@@ -54,50 +54,50 @@ export default function DashboardPage() {
       
       // Get enrolled courses
       const enrolledCourses = user?.enrolledCourses || [];
-      const coursesList: any[] = [];
-      let totalWatchTimeSeconds = 0;
-      
-      for (const courseId of enrolledCourses) {
-        const courseRef = doc(db, 'courses', courseId);
-        const courseSnap = await getDoc(courseRef);
-        
-        if (courseSnap.exists()) {
-          const courseData = courseSnap.data();
-          
-          // Check if course is completed
-          const isCompleted = userCompletedCourses.includes(courseId);
-          
-          // Get lessons count
-          const lessonsRef = collection(db, 'courses', courseId, 'lessons');
-          const lessonsSnapshot = await getDocs(lessonsRef);
-          const lessonCount = lessonsSnapshot.size;
-          
-          // Calculate progress
-          let progress = 0;
-          let completedLessonsCount = 0;
-          
-          if (isCompleted) {
-            progress = 100;
-          } else {
-            // Get progress from localStorage
-            const savedProgress =
-              localStorage.getItem(`completed_lessons_${user?.uid}_${courseId}`) ||
-              localStorage.getItem(`completed_${user?.uid}_${courseId}`);
-            if (savedProgress) {
-              const completed = JSON.parse(savedProgress);
-              completedLessonsCount = completed.length;
-              progress = lessonCount > 0 ? Math.round((completed.length / lessonCount) * 100) : 0;
-            }
-          }
+      const totalWatchTimeSeconds = Array.from(
+        { length: localStorage.length },
+        (_, index) => localStorage.key(index),
+      )
+        .filter((key) => key?.startsWith(`watch_${user?.uid}_`))
+        .reduce(
+          (total, key) => total + Number(localStorage.getItem(key!) || 0),
+          0,
+        );
 
-          for (let index = 0; index < localStorage.length; index++) {
-            const key = localStorage.key(index);
-            if (key?.startsWith(`watch_${user?.uid}_${courseId}_`)) {
-              totalWatchTimeSeconds += Number(localStorage.getItem(key) || 0);
+      const coursesList = (
+        await Promise.all(
+          enrolledCourses.map(async (courseId: string) => {
+            const [courseSnap, lessonsSnapshot] = await Promise.all([
+              getDoc(doc(db, 'courses', courseId)),
+              getCountFromServer(
+                collection(db, 'courses', courseId, 'lessons'),
+              ),
+            ]);
+            if (!courseSnap.exists()) return null;
+
+            const courseData = courseSnap.data();
+            const isCompleted = userCompletedCourses.includes(courseId);
+            const lessonCount = lessonsSnapshot.data().count;
+            let progress = 0;
+            let completedLessonsCount = 0;
+
+            if (isCompleted) {
+              progress = 100;
+            } else {
+              const savedProgress =
+                localStorage.getItem(`completed_lessons_${user?.uid}_${courseId}`) ||
+                localStorage.getItem(`completed_${user?.uid}_${courseId}`);
+              if (savedProgress) {
+                const completed = JSON.parse(savedProgress);
+                completedLessonsCount = completed.length;
+                progress =
+                  lessonCount > 0
+                    ? Math.round((completed.length / lessonCount) * 100)
+                    : 0;
+              }
             }
-          }
-          
-          coursesList.push({
+
+            return {
             id: courseId,
             title: courseData.title,
             description: courseData.description,
@@ -109,9 +109,10 @@ export default function DashboardPage() {
             progress: progress,
             isCompleted: isCompleted,
             completedLessonsCount: completedLessonsCount
-          });
-        }
-      }
+            };
+          }),
+        )
+      ).filter(Boolean);
       
       setEnrolledCoursesData(coursesList);
       setTotalWatchMinutes(Math.floor(totalWatchTimeSeconds / 60));

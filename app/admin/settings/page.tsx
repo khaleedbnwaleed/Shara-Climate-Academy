@@ -15,7 +15,13 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/context/theme-context';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  collection,
+  getCountFromServer,
+} from 'firebase/firestore';
 
 export default function AdminSettings() {
   const { theme } = useTheme();
@@ -54,7 +60,11 @@ export default function AdminSettings() {
     try {
       setLoading(true);
       const settingsRef = doc(db, 'settings', 'platform');
-      const settingsSnap = await getDoc(settingsRef);
+      const keysRef = doc(db, 'settings', 'apiKeys');
+      const [settingsSnap, keysSnap] = await Promise.all([
+        getDoc(settingsRef),
+        getDoc(keysRef),
+      ]);
       if (settingsSnap.exists()) {
         const data = settingsSnap.data();
         setSettings({
@@ -71,8 +81,6 @@ export default function AdminSettings() {
       }
       
       // Generate or fetch API keys
-      const keysRef = doc(db, 'settings', 'apiKeys');
-      const keysSnap = await getDoc(keysRef);
       if (keysSnap.exists()) {
         const data = keysSnap.data();
         setApiKeys({
@@ -94,11 +102,13 @@ export default function AdminSettings() {
 
   const fetchDatabaseStats = async () => {
     try {
-      const usersSnapshot = await getDocs(collection(db, 'users'));
-      const coursesSnapshot = await getDocs(collection(db, 'courses'));
+      const [usersSnapshot, coursesSnapshot] = await Promise.all([
+        getCountFromServer(collection(db, 'users')),
+        getCountFromServer(collection(db, 'courses')),
+      ]);
       setDatabaseStats({
-        users: usersSnapshot.docs.length,
-        courses: coursesSnapshot.docs.length,
+        users: usersSnapshot.data().count,
+        courses: coursesSnapshot.data().count,
         enrollments: 0, // Calculate from courses
       });
     } catch (error) {
@@ -218,7 +228,6 @@ export default function AdminSettings() {
 
   const currencies = [
     { code: 'NGN', symbol: '₦', name: 'Nigerian Naira' },
-    { code: 'USD', symbol: '$', name: 'US Dollar' },
     { code: 'EUR', symbol: '€', name: 'Euro' },
     { code: 'GBP', symbol: '£', name: 'British Pound' },
     { code: 'GHS', symbol: '₵', name: 'Ghana Cedi' },

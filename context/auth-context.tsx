@@ -7,11 +7,9 @@ import {
   signOut,
   onAuthStateChanged,
   sendPasswordResetEmail,
-  setPersistence,
-  browserLocalPersistence,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase';
+import { auth, db, persistencePromise } from '@/lib/firebase';
 
 type AppUser = {
   uid: string;
@@ -48,12 +46,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let isMounted = true;
     let unsubscribe: (() => void) | null = null;
 
-    //  Step 1: Set persistence FIRST
-    setPersistence(auth, browserLocalPersistence)
+    Promise.resolve(persistencePromise)
       .then(() => {
-        console.log(' Firebase auth persistence set to LOCAL');
-        
-        //  Step 2: Then check auth state
         unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
           if (!isMounted) return;
           console.log(' Auth state changed:', firebaseUser?.email || 'No user');
@@ -95,7 +89,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .catch((error) => {
         console.error(' Error setting persistence:', error);
-        // Still try to check auth state even if persistence fails
         unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
           if (!isMounted) return;
           console.log(' Auth state changed (fallback):', firebaseUser?.email || 'No user');
@@ -113,8 +106,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (email: string, password: string) => {
     console.log('🔑 Logging in:', email);
     
-    //  Ensure persistence is set before login
-    await setPersistence(auth, browserLocalPersistence);
+    await persistencePromise;
     
     const result = await signInWithEmailAndPassword(auth, email, password);
     
@@ -135,8 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = async (email: string, password: string, name: string, role: string) => {
     console.log(' Registering:', email);
     
-    //  Ensure persistence is set before registration
-    await setPersistence(auth, browserLocalPersistence);
+    await persistencePromise;
     
     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
     const needsApproval = role === 'professional' || role === 'lecturer';

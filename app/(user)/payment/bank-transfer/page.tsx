@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { 
   Banknote, Copy, CheckCircle, Upload, FileText, 
-  AlertCircle, ArrowLeft, Loader2, Clock, CreditCard,
+  AlertCircle, ArrowLeft, Loader2, Clock,
   Building2, User, Hash, DollarSign
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
@@ -223,20 +223,6 @@ export default function BankTransferPage() {
             <span>{message.text}</span>
           </div>
         )}
-
-        {/* Paystack Coming Soon Banner */}
-        <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg dark:bg-blue-900/20 dark:border-blue-800">
-          <div className="flex items-start gap-3">
-            <CreditCard className="h-5 w-5 text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
-            <div>
-              <p className="font-semibold text-blue-800 dark:text-blue-400">Paystack Integration Coming Soon!</p>
-              <p className="text-sm text-blue-700 dark:text-blue-500 mt-1">
-                While we wait for Paystack approval, you can pay via bank transfer. 
-                Once approved, you'll have the option to pay instantly with card, USSD, or bank transfer.
-              </p>
-            </div>
-          </div>
-        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Bank Details Card */}

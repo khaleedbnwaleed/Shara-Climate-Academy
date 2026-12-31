@@ -8,7 +8,12 @@ import Link from 'next/link';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BookOpen, Award, Clock, ChevronRight, TrendingUp, Calendar, CheckCircle, Star } from 'lucide-react';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  collection,
+  getCountFromServer,
+} from 'firebase/firestore';
 import { useTheme } from '@/context/theme-context';
 
 export default function MyLearningPage() {
@@ -34,12 +39,14 @@ export default function MyLearningPage() {
       // Fetch all enrolled courses from Firebase
       const enrolledPromises = (user?.enrolledCourses || []).map(async (courseId: string) => {
         const courseRef = doc(db, 'courses', courseId);
-        const courseSnap = await getDoc(courseRef);
+        const [courseSnap, lessonsSnapshot] = await Promise.all([
+          getDoc(courseRef),
+          getCountFromServer(
+            collection(db, 'courses', courseId, 'lessons'),
+          ),
+        ]);
         if (courseSnap.exists()) {
-          // Get total lessons count
-          const lessonsRef = collection(db, 'courses', courseId, 'lessons');
-          const lessonsSnapshot = await getDocs(lessonsRef);
-          const totalLessons = lessonsSnapshot.size;
+          const totalLessons = lessonsSnapshot.data().count;
           
           return { 
             id: courseSnap.id, 

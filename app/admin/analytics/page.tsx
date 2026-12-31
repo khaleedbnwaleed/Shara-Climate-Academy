@@ -47,10 +47,11 @@ export default function AnalyticsPage() {
 
   const fetchAnalyticsData = async () => {
     try {
-      const usersSnapshot = await getDocs(collection(db, 'users'))
+      const [usersSnapshot, coursesSnapshot] = await Promise.all([
+        getDocs(collection(db, 'users')),
+        getDocs(collection(db, 'courses')),
+      ])
       const users = usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-
-      const coursesSnapshot = await getDocs(collection(db, 'courses'))
       const courses = coursesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
 
       const students = users.filter(u => u.role === 'student').length

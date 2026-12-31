@@ -62,16 +62,14 @@ export default function AdminDashboard() {
     try {
       setRefreshing(true)
       
-      // Fetch users
-      const usersSnapshot = await getDocs(collection(db, 'users'))
+      const [usersSnapshot, coursesSnapshot, paymentsSnapshot] = await Promise.all([
+        getDocs(collection(db, 'users')),
+        getDocs(collection(db, 'courses')),
+        getDocs(collection(db, 'paymentRequests')),
+      ])
+
       const users = usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-      
-      // Fetch courses
-      const coursesSnapshot = await getDocs(collection(db, 'courses'))
       const courses = coursesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-      
-      // Fetch payment requests for accurate revenue
-      const paymentsSnapshot = await getDocs(collection(db, 'paymentRequests'))
       const payments = paymentsSnapshot.docs.map(doc => doc.data())
       
       // Calculate total revenue from verified payments

@@ -42,14 +42,14 @@ export default function LecturerAnalyticsPage() {
 
   const fetchAnalyticsData = async () => {
     try {
-      // Fetch courses
       const q = query(collection(db, 'courses'), where('instructorName', '==', instructorName));
-      const coursesSnapshot = await getDocs(q);
+      const [coursesSnapshot, usersSnapshot] = await Promise.all([
+        getDocs(q),
+        getDocs(collection(db, 'users')),
+      ]);
       const coursesData = coursesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       setCourses(coursesData);
       
-      // Fetch all students
-      const usersSnapshot = await getDocs(collection(db, 'users'));
       const studentsData = usersSnapshot.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
         .filter(u => u.role === 'student' || u.role === 'professional');

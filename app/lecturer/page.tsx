@@ -10,7 +10,13 @@ import {
   Zap, Target, Activity, ChevronRight, Calendar, Eye
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import {
+  collection,
+  getCountFromServer,
+  getDocs,
+  query,
+  where,
+} from 'firebase/firestore';
 import { useTheme } from '@/context/theme-context';
 import Link from 'next/link';
 
@@ -49,25 +55,29 @@ export default function LecturerDashboard() {
 
   const fetchData = async () => {
     try {
-      // Fetch courses
-      const q = query(collection(db, 'courses'), where('instructorName', '==', instructorName));
-      const querySnapshot = await getDocs(q);
+      const q = query(
+        collection(db, 'courses'),
+        where('instructorName', '==', instructorName),
+      );
+      const [querySnapshot, usersSnapshot] = await Promise.all([
+        getDocs(q),
+        getDocs(collection(db, 'users')),
+      ]);
       
       const coursesData = await Promise.all(querySnapshot.docs.map(async (doc) => {
-        const lessonsRef = collection(db, 'courses', doc.id, 'lessons');
-        const lessonsSnapshot = await getDocs(lessonsRef);
+        const lessonsSnapshot = await getCountFromServer(
+          collection(db, 'courses', doc.id, 'lessons'),
+        );
         
         return {
           id: doc.id,
           ...doc.data(),
-          lessonCount: lessonsSnapshot.size,
+          lessonCount: lessonsSnapshot.data().count,
           image: doc.data().imageUrl || 'https://images.unsplash.com/photo-1516534775068-bb57fa6f7722?w=800&q=80',
         };
       }));
       setCourses(coursesData);
       
-      // Fetch all students
-      const usersSnapshot = await getDocs(collection(db, 'users'));
       const students = usersSnapshot.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
         .filter(u => u.role === 'student' || u.role === 'professional');
